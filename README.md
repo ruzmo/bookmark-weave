@@ -4,6 +4,8 @@
 
 Merge browser bookmark exports in one offline HTML file. No account, extension or installation required.
 
+[![Bookmark Weave merges two HTML exports and keeps three unique links from four entries.](assets/preview-4k.png)](assets/preview-4k.png)
+
 1. Download index.html and open it in a browser. Choose **Try an example** to see a merge without using personal data.
 2. Export bookmarks as HTML from each browser. Select all the exports together. Selecting new files replaces the current batch.
 3. Review omitted entries. The default keeps a URL in multiple folders but removes repeats within each folder. Choose global deduplication to keep only the first occurrence, or keep all copies.
