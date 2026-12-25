@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Bookmark Weave · Offline bookmark merger</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:940px;padding:4vw 5%;background:#f7f6ef;color:#163c37;font:16px/1.5 system-ui}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cad6ce;padding-bottom:18px}b{font-size:20px;letter-spacing:-.7px}small{font-weight:600;color:#496660}
+h1{font:normal clamp(40px,6vw,68px)/1 Georgia;letter-spacing:-2px;margin:44px 0 15px}
+p{color:#526561}section{padding:30px 15px;text-align:center;background:#e2eee4;border:2px dashed #78a296;border-radius:18px;margin:26px 0}
+section.over{background:#c3e8d4}button,select{font:inherit;font-weight:600;border:1px solid #aec3ba;border-radius:10px;background:white;padding:11px 15px;color:inherit;cursor:pointer;max-width:100%}
+button:hover{filter:brightness(.93)}.primary{background:#125c50;color:white;border-color:#125c50}button:disabled{opacity:.45;cursor:default}
+section p{margin:12px 0 0}article{background:white;padding:20px;border-radius:16px;border:1px solid #dae1da}
+summary{cursor:pointer;font-weight:600}details{padding:14px 0;border-top:1px solid #ddd}pre{font:14px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+footer{margin:25px 0;font-size:14px}#status{overflow-wrap:anywhere}em{color:#ab5029}
+</style>
+<header><b>◩ &nbsp; Bookmark Weave</b><small>● &nbsp; Offline · No uploads</small></header>
+<main><h1>Many exports.<br><em>One bookmark file.</em></h1>
+<p>Merge browser bookmarks without losing your folder structure. Your original files stay untouched.</p>
+<section id="drop">
+<input type="file" multiple accept=".html,.htm" hidden id="files">
+<button class="primary" id="pick">＋ Choose HTML files</button> <button id="demo">Try an example</button>
+<p>or drop bookmark exports here from Chrome, Brave, Edge or Firefox</p></section>
+<div id="status" role="status"></div>
+<article hidden id="panel">
+<div class="row"><b>Merge preview</b><button id="clear">Clear files</button></div>
+<p id="sources"></p>
+<label>Duplicate rule &nbsp;<select id="mode"><option value="folder">Same URL in the same folder</option><option value="all">Same URL anywhere</option><option value="none">Keep everything</option></select></label>
+<p>First copy wins. Only HTTP and HTTPS links are included. Query strings and fragments stay distinct.</p>
+<h2 id="counts"></h2>
+<details><summary>Review omitted entries</summary><pre id="removed"></pre></details>
+<details open><summary>Preview merged bookmarks</summary><pre id="preview"></pre></details>
+<button class="primary" id="save">Download merged HTML ↓</button>
+</article></main>
+<footer>Import into a fresh browser profile first to avoid duplicating existing links.</footer>
+<script>
+const $ = id => document.getElementById(id)
+let entries=[], result='', revision=0
+function parse(html,source){
+  const box=document.createElement('template')
+  box.innerHTML=html
+  const folders=new WeakMap(), rows=[]
+  for(const el of box.content.querySelectorAll('h3,dl,a[href]')){
+    const parent=el.parentElement?.closest('dl')
+    const path=folders.get(parent)||[]
+    if(el.localName==='dl'){
+      const prev=el.previousElementSibling
+      const heading=prev?.matches('h3')?prev:prev?.matches('dt')?prev.querySelector('h3'):null
+      folders.set(el,heading?[...path,heading.textContent.trim()]:path)
+    }else if(el.localName==='a'){
+      const url=el.getAttribute('href').trim()
+      let valid=false
+      try{valid=['https:','http:'].includes(new URL(url).protocol)}catch{}
+      rows.push({source,path,url,valid,title:el.textContent.trim()||url})
+    }
+  }
+  return rows
+}
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function render(){
+  const mode=$('mode').value,seen=new Set(),kept=[],missing=[]
+  const tree=()=>({links:[],folders:new Map()})
+  const root=tree()
+  for(const item of entries){
+    const {path,url,valid}=item
+    const key=JSON.stringify([mode==='folder'?path:[],url])
+    if(!valid || (mode!=='none' && seen.has(key))){
+      missing.push({...item,reason:valid?'Duplicate':'Unsupported'})
+      continue
+    }
+    seen.add(key)
+    kept.push(item)
+    let branch=root
+    for(const name of path){
+      if(!branch.folders.has(name))branch.folders.set(name,tree())
+      branch=branch.folders.get(name)
+    }
+    branch.links.push(item)
+  }
+  const lines=['<!DOCTYPE NETSCAPE-Bookmark-file-1>','<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">','<TITLE>Bookmarks</TITLE>','<H1>Bookmarks</H1>']
+  function write(node){
+    lines.push('<DL><p>')
+    for(const {url,title} of node.links) lines.push('<DT><A HREF="'+esc(url)+'">'+esc(title)+'</A>')
+    for(const [name,child] of node.folders){
+      lines.push('<DT><H3>'+esc(name)+'</H3>')
+      write(child)
+    }
+    lines.push('</DL><p>')
+  }
+  write(root)
+  result=lines.join('\n')
+  $('counts').textContent=kept.length+' kept · '+missing.length+' omitted'
+  const describe=x=>[x.reason,x.source,...x.path,x.title,x.url].filter(Boolean).join(' › ')
+  $('preview').textContent=kept.slice(0,100).map(describe).join('\n')+(kept.length>100?'\nShowing first 100 only.':'')
+  $('removed').textContent=missing.map(describe).join('\n')||'Nothing omitted.'
+  $('save').disabled=!kept.length
+  $('panel').hidden=false
+}
+async function load(files){
+  const ticket=++revision
+  $('panel').hidden=true
+  $('status').textContent='Reading locally…'
+  entries=[]
+  result=''
+  try{
+    const rows=[],info=[]
+    for(const f of files){
+      if(!/\.html?$/i.test(f.name))throw Error('Choose HTML bookmark exports only.')
+      const raw=await f.text()
+      if(ticket!==revision)return
+      if(!/<dl[\s>]/i.test(raw))throw Error(f.name+' does not look like a bookmark export.')
+      const batch=parse(raw,f.name)
+      info.push(f.name+' ('+batch.length+')')
+      for(const row of batch)rows.push(row)
+    }
+    if(!rows.length)throw Error('No bookmarks found.')
+    entries=rows
+    $('sources').textContent=info.join(' · ')
+    $('status').textContent=''
+    render()
+  }catch(e){if(ticket===revision)$('status').textContent=e.message}
+}
+$('pick').onclick=()=>$('files').click()
+$('files').onchange=e=>{const list=Array.from(e.target.files);e.target.value='';if(list.length)load(list)}
+$('drop').ondragover=e=>{e.preventDefault();$('drop').className='over'}
+$('drop').ondragleave=()=>$('drop').className=''
+$('drop').ondrop=e=>{e.preventDefault();$('drop').className='';load([...e.dataTransfer.files])}
+$('mode').onchange=render
+$('clear').onclick=()=>{revision++;entries=[];result='';$('panel').hidden=true;for(const id of ['removed','preview','sources','counts','status'])$(id).textContent=''}
+$('demo').onclick=()=>load(['Laptop','Desktop'].map((name,i)=>new File(['<DL><p><DT><H3>Reading</H3><DL><p><DT><A HREF="https://example.org/">Journal</A><DT><A HREF="https://example.org/'+i+'">Article '+(i+1)+'</A></DL><p></DL>'],name+'.html')))
+$('save').onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([result],{type:'text/html;charset=utf-8'}))
+  a.download='merged-bookmarks.html'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+</script></html>

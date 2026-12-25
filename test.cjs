@@ -1,0 +1,30 @@
+const {chromium}=require("playwright-core"), assert=require("node:assert/strict"),path=require("node:path"),{pathToFileURL}=require("node:url")
+;(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH})
+ try{
+ const p=await browser.newPage()
+ const network=[]
+ p.on('request',r=>{if(r.url().startsWith('http'))network.push(r.url())})
+ await p.goto(pathToFileURL(path.resolve('index.html')).href)
+ await p.click('#demo')
+ const check=async n=>assert.equal(await p.textContent('#counts'),n)
+ await check('3 kept · 1 omitted')
+ const link='<DT><A HREF="https://example.org/?a=1&amp;b=2">A &amp; B</A>'
+ await p.setInputFiles('#files',{name:'test.html',mimeType:'text/html',buffer:Buffer.from('<DL><p>'+link+'<DT><H3>日本</H3><DL><p><DT><H3>Tech</H3><DL><p>'+link+link+'<DT><A HREF="javascript:void(0)">skip</A><img src="https://example.org/test"></DL></DL></DL>')})
+ await p.waitForSelector('#panel')
+ await check('2 kept · 2 omitted')
+ await p.selectOption('#mode','all')
+ await check('1 kept · 3 omitted')
+ await p.selectOption('#mode','none')
+ await check('3 kept · 1 omitted')
+ await p.selectOption('#mode','folder')
+ const [file]=await Promise.all([p.waitForEvent('download'),p.click('#save')])
+ const bytes=require('fs').readFileSync(await file.path())
+ await p.setInputFiles('#files',{name:'round.html',mimeType:'text/html',buffer:bytes})
+ await p.waitForSelector('#panel')
+ await check('2 kept · 0 omitted')
+ assert.match(await p.textContent('#preview'),/日本 › Tech › A & B › https:.*a=1&b=2/)
+ assert.deepEqual(network,[])
+ console.log('PASS: demo, nested folders, modes, unsafe URL, round trip, no network')
+ }finally{await browser.close()}
+})()
